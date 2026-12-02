@@ -149,11 +149,15 @@ function MainPortal() {
   // Session State: 'guest' (default regular visitor / client login view) or 'client' (authenticated athlete in current tab)
   const [userSession, setUserSession] = useState<UserSession>(() => {
     const active = getCurrentUserSession();
+    if (active?.role === 'client' && active.subscriptionStatus === 'pending') {
+      clearCurrentUserSession();
+      return 'guest';
+    }
     return active?.role === 'client' ? 'client' : 'guest';
   });
   const [isHydratingClient, setIsHydratingClient] = useState<boolean>(() => {
     const active = getCurrentUserSession();
-    return active?.role === 'client';
+    return Boolean(active?.role === 'client' && active.subscriptionStatus !== 'pending');
   });
 
   // Toggle viewing plans when logged in as client
@@ -207,6 +211,12 @@ function MainPortal() {
       try {
         const workspace = await loadClientWorkspaceFromSupabase(params);
         if (requestId !== workspaceRequestRef.current) return;
+        if (workspace.profile.subscriptionStatus === 'pending') {
+          clearCurrentUserSession();
+          setUserSession('guest');
+          setProfile(createNeutralClientProfile());
+          return;
+        }
         setProfile(workspace.profile);
         workoutDaysRef.current = workspace.workoutDays;
         setWorkoutDays(workspace.workoutDays);
@@ -1673,6 +1683,15 @@ function MainPortal() {
         selectedPlan={selectedCheckoutPlan}
         language={language}
         theme={theme}
+        isExistingSubscriber={userSession === 'client'}
+        onReturnHome={() => {
+          setIsCheckoutModalOpen(false);
+          setIsDirectPlansLanding(false);
+          if (typeof window !== 'undefined' && window.location.search.includes('view=plans')) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onSubscriptionComplete={handleSubscriptionCheckoutComplete}
       />
 

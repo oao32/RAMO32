@@ -126,11 +126,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       if (!authResult.success) {
         setIsLoading(false);
+        const pendingMsg =
+          language === 'ar'
+            ? 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً'
+            : 'Your account is being prepared. The coach will contact you soon.';
         setErrorMsg(
-          authResult.error ||
-            (language === 'ar'
-              ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة، يرجى التحقق أو التواصل مع الكوتش.'
-              : 'Invalid email or password. Please verify with your coach.')
+          authResult.status === 'pending'
+            ? pendingMsg
+            : authResult.error ||
+                (language === 'ar'
+                  ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة، يرجى التحقق أو التواصل مع الكوتش.'
+                  : 'Invalid email or password. Please verify with your coach.')
         );
         return;
       }
@@ -232,10 +238,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    // Check if account exists in database but is suspended / invalid
-    if (authByCode.error && authByCode.error.includes('تعليق')) {
+    // Check if account exists in database but is pending activation or suspended
+    if (authByCode.status === 'pending') {
       setIsLoading(false);
-      setErrorMsg(authByCode.error);
+      setErrorMsg(
+        language === 'ar'
+          ? 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً'
+          : 'Your account is being prepared. The coach will contact you soon.'
+      );
+      return;
+    }
+
+    if (
+      authByCode.status === 'suspended' ||
+      (authByCode.error && authByCode.error.includes('تعليق'))
+    ) {
+      setIsLoading(false);
+      setErrorMsg(authByCode.error || '');
       return;
     }
 

@@ -66,7 +66,7 @@ export interface ClientProfile {
     carbs: number; // in grams
     fats: number; // in grams
   };
-  subscriptionStatus: 'active' | 'expiring' | 'expired' | 'suspended';
+  subscriptionStatus: 'active' | 'pending' | 'expiring' | 'expired' | 'suspended';
   subscriptionDaysLeft: number;
   subscriptionStartDate?: string; // e.g. '2026-11-01'
   subscriptionEndDate?: string; // e.g. '2026-12-01'

@@ -36,9 +36,10 @@ export const AdminTargetClientSelector: React.FC<AdminTargetClientSelectorProps>
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
 
-  const activeSubscribers = subscribers.filter((s) => s.status !== 'suspended');
+  const activeSubscribers = subscribers.filter((s) => s.status !== 'suspended' && s.status !== 'pending');
+  const pendingSubscribers = subscribers.filter((s) => s.status === 'pending');
   const suspendedSubscribers = subscribers.filter((s) => s.status === 'suspended');
-  const orderedSubscribers = [...activeSubscribers, ...suspendedSubscribers];
+  const orderedSubscribers = [...activeSubscribers, ...pendingSubscribers, ...suspendedSubscribers];
 
   const showSearchInput = orderedSubscribers.length > 8;
 
@@ -140,7 +141,12 @@ export const AdminTargetClientSelector: React.FC<AdminTargetClientSelectorProps>
                   {filteredSubscribers.map((sub) => {
                     const key = getSubscriberSelectorKey(sub);
                     const planLabel = sub.plan === 'VIP' ? 'VIP بلاتينيوم' : 'Standard قياسي';
-                    const statusSuffix = sub.status === 'suspended' ? ' [موقوف]' : '';
+                    const statusSuffix =
+                      sub.status === 'suspended'
+                        ? ' [موقوف]'
+                        : sub.status === 'pending'
+                        ? ' [بانتظار التفعيل]'
+                        : '';
                     return (
                       <option key={key} value={key}>
                         {sub.clientName} — {planLabel} — {sub.email}

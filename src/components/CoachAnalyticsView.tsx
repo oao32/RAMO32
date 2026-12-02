@@ -53,7 +53,7 @@ interface AthleteRecord {
   daysLeftInSub: number;
   lastActive: string;
   weightDeltaKg: number;
-  status: 'optimal' | 'warning' | 'vip' | 'expiring' | 'suspended';
+  status: 'optimal' | 'warning' | 'vip' | 'expiring' | 'suspended' | 'pending';
   avatar: string;
 }
 
@@ -107,17 +107,18 @@ export const CoachAnalyticsView: React.FC<CoachAnalyticsViewProps> = ({
   const athletes: AthleteRecord[] = credentialsList.map((user, idx) => {
     const isVip = user.plan === 'VIP';
     const isSuspended = user.status === 'suspended';
+    const isPending = user.status === 'pending';
     return {
       id: user.id || `ath_${idx + 1}`,
       name: user.clientName,
       email: user.email,
       phone: user.phone,
       plan: isVip ? 'Platinum VIP' : 'Standard',
-      adherenceRate: isSuspended ? 0 : muscleCompletionPct,
+      adherenceRate: isSuspended || isPending ? 0 : muscleCompletionPct,
       daysLeftInSub: isVip ? 180 : 90,
-      lastActive: isSuspended ? 'حساب معلق' : 'نشط اليوم',
+      lastActive: isSuspended ? 'حساب معلق' : isPending ? 'بانتظار التفعيل' : 'نشط اليوم',
       weightDeltaKg: 0,
-      status: isSuspended ? 'suspended' : isVip ? 'vip' : 'optimal',
+      status: isSuspended ? 'suspended' : isPending ? 'pending' : isVip ? 'vip' : 'optimal',
       avatar: isVip ? '👑' : '⚡',
     };
   });
@@ -137,7 +138,9 @@ export const CoachAnalyticsView: React.FC<CoachAnalyticsViewProps> = ({
   );
 
   const totalSubscribers = credentialsList.length;
-  const activeSubscribers = credentialsList.filter((u) => u.status !== 'suspended').length;
+  const activeSubscribers = credentialsList.filter(
+    (u) => u.status !== 'suspended' && u.status !== 'pending'
+  ).length;
   const vipSubscribers = credentialsList.filter((u) => u.plan === 'VIP').length;
   const standardSubscribers = credentialsList.filter((u) => u.plan !== 'VIP').length;
 
@@ -443,10 +446,16 @@ export const CoachAnalyticsView: React.FC<CoachAnalyticsViewProps> = ({
                         className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                           ath.status === 'suspended'
                             ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                            : ath.status === 'pending'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                             : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                         }`}
                       >
-                        {ath.status === 'suspended' ? 'معلق' : 'نشط'}
+                        {ath.status === 'suspended'
+                          ? 'معلق'
+                          : ath.status === 'pending'
+                          ? 'بانتظار التفعيل'
+                          : 'نشط'}
                       </span>
                     </td>
                     <td className="p-3 text-center">

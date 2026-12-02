@@ -67,7 +67,7 @@ export interface StandardDashboardProps {
     accessToken?: string;
     subscriptionStartDate?: string;
     subscriptionEndDate?: string;
-    status?: 'active' | 'suspended' | 'expiring' | 'expired';
+    status?: 'active' | 'pending' | 'suspended' | 'expiring' | 'expired';
   } | null;
   isolatedByToken?: boolean;
   onLogoutOverride?: () => void;
@@ -88,7 +88,7 @@ export const StandardDashboard: React.FC<StandardDashboardProps> = ({
   const isLight = theme === 'light';
 
   const [accessStatus, setAccessStatus] = useState<
-    'checking' | 'authorized' | 'unauthorized' | 'tier_mismatch' | 'suspended'
+    'checking' | 'authorized' | 'unauthorized' | 'tier_mismatch' | 'suspended' | 'pending'
   >('checking');
 
   // Client Profile state (Hydrated strictly from Supabase + active session)
@@ -136,6 +136,12 @@ export const StandardDashboard: React.FC<StandardDashboardProps> = ({
         !isolatedByToken &&
         (isCoachAuthenticated() || sessionUser?.role === 'admin' || targetEmail === 'coach.omar@oao.com');
 
+      if (isolatedByToken && tokenSubscriber?.status === 'pending') {
+        clearCurrentUserSession();
+        if (mounted) setAccessStatus('pending');
+        return;
+      }
+
       if (!isolatedByToken && !isCoachSession) {
         const cloudSubs = await fetchSubscribersFromSupabase();
         if (!mounted) return;
@@ -147,6 +153,11 @@ export const StandardDashboard: React.FC<StandardDashboardProps> = ({
         if (!matched) {
           clearCurrentUserSession();
           setAccessStatus('unauthorized');
+          return;
+        }
+        if (matched.status === 'pending') {
+          clearCurrentUserSession();
+          setAccessStatus('pending');
           return;
         }
         if (matched.status === 'suspended') {
@@ -313,11 +324,19 @@ export const StandardDashboard: React.FC<StandardDashboardProps> = ({
 
   if (accessStatus !== 'authorized') {
     const title =
-      accessStatus === 'suspended'
+      accessStatus === 'pending'
+        ? language === 'ar'
+          ? 'حسابك قيد التجهيز'
+          : 'Account Under Preparation'
+        : accessStatus === 'suspended'
         ? 'تم تعليق هذا الحساب مؤقتاً'
         : 'مطلوب تسجيل الدخول للوصول للبوابة';
     const desc =
-      accessStatus === 'suspended'
+      accessStatus === 'pending'
+        ? language === 'ar'
+          ? 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً'
+          : 'Your account is being prepared. The coach will contact you soon.'
+        : accessStatus === 'suspended'
         ? 'يرجى التواصل مع الكوتش عمر عدنان لإعادة تفعيل الاشتراك.'
         : 'لضمان خصوصية وعزل بيانات كل مشترك، لا يمكن فتح هذه الصفحة بدون تسجيل الدخول أو استخدام الرابط الخاص المرسل من الكوتش.';
 

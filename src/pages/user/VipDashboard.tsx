@@ -87,7 +87,7 @@ export interface VipDashboardProps {
     accessToken?: string;
     subscriptionStartDate?: string;
     subscriptionEndDate?: string;
-    status?: 'active' | 'suspended' | 'expiring' | 'expired';
+    status?: 'active' | 'pending' | 'suspended' | 'expiring' | 'expired';
   } | null;
   isolatedByToken?: boolean;
   onLogoutOverride?: () => void;
@@ -108,7 +108,7 @@ export const VipDashboard: React.FC<VipDashboardProps> = ({
   const isLight = theme === 'light';
 
   const [accessStatus, setAccessStatus] = useState<
-    'checking' | 'authorized' | 'unauthorized' | 'tier_mismatch' | 'suspended'
+    'checking' | 'authorized' | 'unauthorized' | 'tier_mismatch' | 'suspended' | 'pending'
   >('checking');
 
   // Client Profile state (Locked as VIP, hydrated strictly from Supabase with zero demo leakage)
@@ -168,6 +168,12 @@ export const VipDashboard: React.FC<VipDashboardProps> = ({
         !isolatedByToken &&
         (isCoachAuthenticated() || sessionUser?.role === 'admin' || targetEmail === 'coach.omar@oao.com');
 
+      if (isolatedByToken && tokenSubscriber?.status === 'pending') {
+        clearCurrentUserSession();
+        if (mounted) setAccessStatus('pending');
+        return;
+      }
+
       if (!isolatedByToken && !isCoachSession) {
         const cloudSubs = await fetchSubscribersFromSupabase();
         if (!mounted) return;
@@ -179,6 +185,11 @@ export const VipDashboard: React.FC<VipDashboardProps> = ({
         if (!matched) {
           clearCurrentUserSession();
           setAccessStatus('unauthorized');
+          return;
+        }
+        if (matched.status === 'pending') {
+          clearCurrentUserSession();
+          setAccessStatus('pending');
           return;
         }
         if (matched.status === 'suspended') {
@@ -443,13 +454,21 @@ export const VipDashboard: React.FC<VipDashboardProps> = ({
 
   if (accessStatus !== 'authorized') {
     const title =
-      accessStatus === 'suspended'
+      accessStatus === 'pending'
+        ? language === 'ar'
+          ? 'حسابك قيد التجهيز'
+          : 'Account Under Preparation'
+        : accessStatus === 'suspended'
         ? 'تم تعليق هذا الحساب مؤقتاً'
         : accessStatus === 'tier_mismatch'
         ? 'هذا المسار مخصص لباقة VIP النخبوية'
         : 'مطلوب تسجيل الدخول للوصول للبوابة';
     const desc =
-      accessStatus === 'suspended'
+      accessStatus === 'pending'
+        ? language === 'ar'
+          ? 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً'
+          : 'Your account is being prepared. The coach will contact you soon.'
+        : accessStatus === 'suspended'
         ? 'يرجى التواصل مع الكوتش عمر عدنان لإعادة تفعيل الاشتراك.'
         : accessStatus === 'tier_mismatch'
         ? 'حسابك الحالي مسجل على الباقة القياسية أو مسار آخر، أو انتهت الجلسة. استخدم رابطك الخاص أو سجل الدخول من الرئيسية.'

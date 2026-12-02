@@ -20,7 +20,7 @@ export interface UserCredentialRecord {
   accessToken?: string;
   plan: SubscriptionPlanTier;
   phone?: string;
-  status: 'active' | 'suspended' | 'expiring' | 'expired';
+  status: 'active' | 'pending' | 'suspended' | 'expiring' | 'expired';
   subscriptionStartDate?: string;
   subscriptionEndDate?: string;
   subscriptionDaysLeft?: number;
@@ -444,7 +444,7 @@ export async function assignSubscriberPassword(params: {
   accessToken?: string;
   plan?: SubscriptionPlanTier;
   phone?: string;
-  status?: 'active' | 'suspended' | 'expiring' | 'expired';
+  status?: 'active' | 'pending' | 'suspended' | 'expiring' | 'expired';
   subscriptionStartDate?: string;
   subscriptionEndDate?: string;
   subscriptionDaysLeft?: number;
@@ -527,6 +527,8 @@ export async function assignSubscriberPassword(params: {
         ? 'suspended'
         : params.status === 'expired'
         ? 'expired'
+        : params.status === 'pending'
+        ? 'pending'
         : 'active',
   });
 
@@ -539,7 +541,7 @@ export async function assignSubscriberPassword(params: {
 
   let resolvedStatus: UserCredentialRecord['status'] =
     params.status || existingRecord?.status || 'active';
-  if (resolvedStatus !== 'suspended' && resolvedEndDate) {
+  if (resolvedStatus !== 'suspended' && resolvedStatus !== 'pending' && resolvedEndDate) {
     resolvedStatus = computedSubDetails.isExpired ? 'expired' : 'active';
   }
 
@@ -1100,6 +1102,19 @@ export async function authenticateByAccessToken(token: string): Promise<{
       };
     }
 
+    if (matchedRecord.status === 'pending') {
+      return {
+        success: false,
+        role: 'client',
+        id: matchedRecord.id,
+        email: matchedRecord.email,
+        name: matchedRecord.clientName,
+        plan: matchedRecord.plan,
+        status: 'pending',
+        error: 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً',
+      };
+    }
+
     if (matchedRecord.status === 'suspended') {
       return {
         success: false,
@@ -1330,7 +1345,8 @@ export function toggleSubscriberStatus(email: string): 'active' | 'suspended' {
   const idx = all.findIndex((u) => u.email.toLowerCase() === cleanEmail);
   if (idx < 0) return 'active';
 
-  const newStatus = all[idx].status === 'suspended' ? 'active' : 'suspended';
+  const newStatus =
+    all[idx].status === 'suspended' || all[idx].status === 'pending' ? 'active' : 'suspended';
   all[idx] = {
     ...all[idx],
     status: newStatus,
@@ -1678,6 +1694,18 @@ export async function authenticateUser(
     all.find((u) => u.email.trim().toLowerCase() === cleanId);
 
   if (matchedByEmail) {
+    if (matchedByEmail.status === 'pending') {
+      return {
+        success: false,
+        role: 'client',
+        id: matchedByEmail.id,
+        email: matchedByEmail.email,
+        name: matchedByEmail.clientName,
+        plan: matchedByEmail.plan,
+        status: 'pending',
+        error: 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً',
+      };
+    }
     if (matchedByEmail.status === 'suspended') {
       return {
         success: false,
@@ -1686,6 +1714,7 @@ export async function authenticateUser(
         email: matchedByEmail.email,
         name: matchedByEmail.clientName,
         plan: matchedByEmail.plan,
+        status: 'suspended',
         error: 'تم تعليق هذا الحساب مؤقتاً من قبل الكوتش. يرجى التواصل مع الإدارة.',
       };
     }
@@ -1744,6 +1773,18 @@ export async function authenticateUser(
       });
 
     if (matchedByCodeOrPass) {
+      if (matchedByCodeOrPass.status === 'pending') {
+        return {
+          success: false,
+          role: 'client',
+          id: matchedByCodeOrPass.id,
+          email: matchedByCodeOrPass.email,
+          name: matchedByCodeOrPass.clientName,
+          plan: matchedByCodeOrPass.plan,
+          status: 'pending',
+          error: 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً',
+        };
+      }
       if (matchedByCodeOrPass.status === 'suspended') {
         return {
           success: false,
@@ -1752,6 +1793,7 @@ export async function authenticateUser(
           email: matchedByCodeOrPass.email,
           name: matchedByCodeOrPass.clientName,
           plan: matchedByCodeOrPass.plan,
+          status: 'suspended',
           error: 'تم تعليق هذا الحساب مؤقتاً من قبل الكوتش. يرجى التواصل مع الإدارة.',
         };
       }
@@ -1786,6 +1828,23 @@ export async function authenticateUser(
         const d = declRow as Record<string, unknown>;
         const declEmail = typeof d.email === 'string' ? d.email.trim().toLowerCase() : `${cleanId}@oao.athlete`;
         const linkedSub = all.find((u) => u.email.trim().toLowerCase() === declEmail);
+        if (
+          linkedSub?.status === 'pending' ||
+          (!linkedSub && d.status === 'signed_pending_payment')
+        ) {
+          return {
+            success: false,
+            role: 'client',
+            id: linkedSub?.id,
+            email: linkedSub?.email || declEmail,
+            name: linkedSub?.clientName || (typeof d.full_name === 'string' ? d.full_name : 'مشترك'),
+            plan:
+              linkedSub?.plan ||
+              normalizeSubscriptionPlan((d.subscription_plan as string) || (d.plan_id as string)),
+            status: 'pending',
+            error: 'حسابك قيد التجهيز، سيتواصل معك الكوتش قريباً',
+          };
+        }
         if (linkedSub?.status === 'suspended') {
           return {
             success: false,
@@ -1794,6 +1853,7 @@ export async function authenticateUser(
             email: linkedSub.email,
             name: linkedSub.clientName,
             plan: linkedSub.plan,
+            status: 'suspended',
             error: 'تم تعليق هذا الحساب مؤقتاً من قبل الكوتش. يرجى التواصل مع الإدارة.',
           };
         }

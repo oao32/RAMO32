@@ -39,18 +39,15 @@ import {
   Upload,
   Paperclip,
   Trash2,
-  LogIn,
   Eye,
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { assignSubscriberPassword, setCurrentUserSession } from '../lib/authStore';
+import { assignSubscriberPassword } from '../lib/authStore';
 import {
   generateSecureAccessToken,
   saveDeclarationToSupabase,
-  syncProfileToSupabase,
 } from '../lib/supabase';
-import { createNeutralClientProfile } from '../data/initialData';
 
 export const StandaloneSubscribePage: React.FC = () => {
   const navigate = useNavigate();
@@ -439,7 +436,7 @@ export const StandaloneSubscribePage: React.FC = () => {
       agreedPaymentAndRefundPolicy: agreedPaymentPolicy,
       digitalSignature: cleanSignature,
       signedTimestamp: signedDate,
-      status: 'completed_and_active',
+      status: 'signed_pending_payment',
       completedTimestamp: new Date().toISOString(),
     };
 
@@ -452,13 +449,13 @@ export const StandaloneSubscribePage: React.FC = () => {
       console.warn('Declaration storage error:', e);
     }
 
-    // Auto-provision athlete credentials & update athlete profile
+    // Save pending registration request only (Coach activates & configures plans from Admin)
     const cleanEmail = email.trim().toLowerCase();
     try {
       const generatedCode = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(100 + Math.random() * 900)}`;
       const generatedPass = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(1000 + Math.random() * 9000)}`;
       const mintedAccessToken = generateSecureAccessToken();
-      const assignRes = await assignSubscriberPassword({
+      await assignSubscriberPassword({
         email: cleanEmail,
         password: generatedPass,
         clientName: cleanFullName,
@@ -471,42 +468,11 @@ export const StandaloneSubscribePage: React.FC = () => {
         visualGoal,
         inBodyFileName: inBodyFileName || undefined,
         inBodyFileUrl: inBodyFileUrl || undefined,
-        status: 'active',
-      });
-
-      const canonicalId = assignRes.record?.id || cleanEmail;
-      const finalAccessToken = assignRes.record?.accessToken || mintedAccessToken;
-      const updatedProfile = createNeutralClientProfile({
-        id: canonicalId,
-        name: cleanFullName,
-        nameEn: cleanFullName,
-        email: cleanEmail,
-        phone: phoneWhatsapp.trim(),
-        clientCode: assignRes.record?.clientCode || generatedCode,
-        accessToken: finalAccessToken,
-        age: Number(age) || undefined,
-        bloodType,
-        visualGoal,
-        inBodyFileName: inBodyFileName || undefined,
-        inBodyFileUrl: inBodyFileUrl || undefined,
-        subscription_plan: resolvedPlanTier,
-        subscriptionStatus: 'active' as const,
+        status: 'pending',
         subscriptionDaysLeft: currentDurationInfo.days,
       });
-      setCurrentUserSession({
-        id: canonicalId,
-        email: cleanEmail,
-        name: cleanFullName,
-        plan: resolvedPlanTier,
-        role: 'client',
-        clientCode: assignRes.record?.clientCode || generatedCode,
-        phone: phoneWhatsapp.trim(),
-        accessToken: finalAccessToken,
-      });
-      window.dispatchEvent(new CustomEvent('oao_profile_updated', { detail: updatedProfile }));
-      await syncProfileToSupabase(updatedProfile);
     } catch (authErr) {
-      console.warn('Auto-provisioning subscriber credentials notice:', authErr);
+      console.warn('Pending subscriber registration notice:', authErr);
     }
 
     // Trigger automatic PDF generation and download!
@@ -2293,14 +2259,18 @@ export const StandaloneSubscribePage: React.FC = () => {
 
             <div>
               <span className="text-xs font-black tracking-widest text-emerald-700 dark:text-emerald-400 uppercase block mb-1">
-                {language === 'ar' ? 'تم توثيق اشتراكك وحفظ العقد بنجاح في قاعدة البيانات ✅' : 'Subscription & Contract Saved Directly to Database ✅'}
+                {language === 'ar'
+                  ? 'تم حفظ الطلب وتوثيق العقد بنجاح'
+                  : 'Request & Agreement Saved Successfully'}
               </span>
               <h2
                 className={`text-2xl sm:text-4xl font-black ${
                   theme === 'dark' ? 'text-white' : 'text-[#0F172A]'
                 }`}
               >
-                {language === 'ar' ? `أهلاً بك يا بطل! ${fullName}` : `Welcome Champion! ${fullName}`}
+                {language === 'ar'
+                  ? 'تم استلام طلب اشتراكك'
+                  : 'Your Subscription Request Has Been Received'}
               </h2>
               <p
                 className={`text-xs sm:text-sm max-w-xl mx-auto leading-relaxed mt-2 ${
@@ -2308,8 +2278,8 @@ export const StandaloneSubscribePage: React.FC = () => {
                 }`}
               >
                 {language === 'ar'
-                  ? 'تم حفظ وتوثيق إقرارك وعقدك الرياضي مباشرة في قاعدة بيانات المنصة الرسمية، وتنزيل نسخة PDF المعتمدة على جهازك. حسابك جاهز الآن للدخول الفوري.'
-                  : 'Your subscription agreement has been recorded directly in the official platform database and downloaded as PDF. Your account is active now.'}
+                  ? 'تم حفظ بياناتك وعقدك بنجاح. حمّل نسخة العقد، وسيقوم الكوتش بتجهيز برنامجك الخاص ثم يرسل لك بيانات الدخول.'
+                  : 'Your details and agreement have been saved successfully. Download your contract copy, and the coach will prepare your custom program and send you your login details.'}
               </p>
             </div>
 
@@ -2417,54 +2387,41 @@ export const StandaloneSubscribePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Direct Portal Access Action Buttons (Direct Database Storage - No WhatsApp Redirect) */}
-            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentUserSession({
-                    id: email.trim().toLowerCase(),
-                    email: email.trim().toLowerCase(),
-                    name: cleanFullName,
-                    plan: resolvedPlanTier,
-                    role: 'client',
-                  });
-                  if (resolvedPlanTier === 'VIP') {
-                    navigate('/vip');
-                  } else {
-                    navigate('/standard');
-                  }
-                }}
-                className="w-full sm:w-auto px-10 py-4 rounded-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white font-black text-sm sm:text-base tracking-wide flex items-center justify-center gap-3 shadow-[0_0_40px_rgba(234,88,12,0.7)] border-2 border-orange-300/40 transition-transform hover:scale-105 cursor-pointer"
-              >
-                <LogIn className="w-5 h-5 text-white" />
-                <span>{language === 'ar' ? 'الدخول إلى حسابك الرياضي مباشرة 🚀' : 'Enter Athlete Portal Now 🚀'}</span>
-                <ArrowRight className="w-5 h-5 rtl:rotate-180" />
-              </button>
+            {/* Reference Notice */}
+            <div
+              className={`max-w-xl mx-auto px-4 py-3 rounded-2xl border text-xs font-bold ${
+                theme === 'dark'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  : 'bg-amber-50 border-amber-300 text-amber-800'
+              }`}
+            >
+              {language === 'ar'
+                ? `احتفظ بنسخة العقد ورقم التوثيق (${completedAgreement.id}) للرجوع إليه.`
+                : `Keep your contract copy and reference ID (${completedAgreement.id}) for future reference.`}
+            </div>
 
+            {/* PDF Download & Return Home Buttons (No Portal Access on Pending Public Request) */}
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
               <button
                 type="button"
                 onClick={generateAndDownloadPDF}
-                className={`w-full sm:w-auto px-6 py-4 rounded-2xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                  theme === 'dark'
-                    ? 'bg-white/10 hover:bg-white/15 border-white/10 text-slate-300'
-                    : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
-                }`}
+                className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white font-black text-sm sm:text-base tracking-wide flex items-center justify-center gap-2.5 shadow-[0_0_30px_rgba(234,88,12,0.5)] border-2 border-orange-300/40 transition-transform hover:scale-105 cursor-pointer"
               >
-                <Download className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                <span>{language === 'ar' ? 'تحميل وثيقة PDF' : 'Download Contract PDF'}</span>
+                <Download className="w-5 h-5" />
+                <span>{language === 'ar' ? 'تحميل نسخة العقد PDF' : 'Download Contract PDF'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate('/')}
-                className={`w-full sm:w-auto px-6 py-4 rounded-2xl border text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                className={`w-full sm:w-auto px-7 py-4 rounded-2xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   theme === 'dark'
-                    ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-400'
-                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    ? 'bg-white/10 hover:bg-white/15 border-white/10 text-slate-200'
+                    : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
                 }`}
               >
-                {language === 'ar' ? 'الرئيسية' : 'Home'}
+                <Home className="w-4 h-4 text-orange-500" />
+                <span>{language === 'ar' ? 'العودة للرئيسية' : 'Return to Home'}</span>
               </button>
             </div>
           </div>

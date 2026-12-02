@@ -41,10 +41,15 @@ import {
   Paperclip,
   Trash2,
   LogIn,
+  Home,
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { assignSubscriberPassword, setCurrentUserSession } from '../lib/authStore';
+import {
+  assignSubscriberPassword,
+  getCurrentUserSession,
+  setCurrentUserSession,
+} from '../lib/authStore';
 import { createNeutralClientProfile } from '../data/initialData';
 
 export interface PlanDetails {
@@ -71,6 +76,8 @@ interface SubscriptionCheckoutModalProps {
   billingCycle?: SubscriptionDurationKey | 'monthly' | 'yearly';
   language: Language;
   theme?: Theme;
+  isExistingSubscriber?: boolean;
+  onReturnHome?: () => void;
   onSubscriptionComplete?: (
     agreement: SubscriptionAgreement,
     athleteName: string,
@@ -83,8 +90,15 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
   onClose,
   selectedPlan: initialPlan,
   language,
+  isExistingSubscriber,
+  onReturnHome,
   onSubscriptionComplete,
 }) => {
+  const activeUserSession = getCurrentUserSession();
+  const isExistingSubscriberFlow =
+    isExistingSubscriber !== undefined
+      ? isExistingSubscriber
+      : Boolean(activeUserSession && activeUserSession.role === 'client' && activeUserSession.email);
   // Step 1 = Plan Selection, Step 2 = Declaration & Terms Form, Step 3 = Saved Contract & PDF Download
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [isFullScreen, setIsFullScreen] = useState(false);
@@ -469,7 +483,7 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
       agreedPaymentAndRefundPolicy: agreedPaymentPolicy,
       digitalSignature: typedSignatureName.trim(),
       signedTimestamp: signedDate,
-      status: 'completed_and_active',
+      status: isExistingSubscriberFlow ? 'completed_and_active' : 'signed_pending_payment',
       completedTimestamp: new Date().toISOString(),
     };
 
@@ -482,61 +496,88 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
       console.warn('Declaration storage error:', e);
     }
 
-    // Auto-provision credentials & update active athlete profile
-    try {
-      const cleanEmail = email.trim().toLowerCase();
-      const generatedCode = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(100 + Math.random() * 900)}`;
-      const generatedPass = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const mintedAccessToken = generateSecureAccessToken();
-      const assignRes = await assignSubscriberPassword({
-        email: cleanEmail,
-        password: generatedPass,
-        clientName: fullName.trim(),
-        clientCode: generatedCode,
-        accessToken: mintedAccessToken,
-        plan: resolvedPlanTier,
-        phone: phoneWhatsapp.trim(),
-        age: Number(age) || undefined,
-        bloodType,
-        visualGoal,
-        inBodyFileName: inBodyFileName || undefined,
-        inBodyFileUrl: inBodyFileUrl || undefined,
-        status: 'active',
-      });
+    const cleanEmail = email.trim().toLowerCase();
+    if (isExistingSubscriberFlow) {
+      // Logged-in subscriber upgrading or renewing: preserve immediate active session & profile update
+      try {
+        const generatedCode = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(100 + Math.random() * 900)}`;
+        const generatedPass = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const mintedAccessToken = generateSecureAccessToken();
+        const assignRes = await assignSubscriberPassword({
+          email: cleanEmail,
+          password: generatedPass,
+          clientName: fullName.trim(),
+          clientCode: generatedCode,
+          accessToken: mintedAccessToken,
+          plan: resolvedPlanTier,
+          phone: phoneWhatsapp.trim(),
+          age: Number(age) || undefined,
+          bloodType,
+          visualGoal,
+          inBodyFileName: inBodyFileName || undefined,
+          inBodyFileUrl: inBodyFileUrl || undefined,
+          status: 'active',
+        });
 
-      const canonicalId = assignRes.record?.id || cleanEmail;
-      const finalAccessToken = assignRes.record?.accessToken || mintedAccessToken;
-      const updatedProfile = createNeutralClientProfile({
-        id: canonicalId,
-        name: fullName.trim(),
-        nameEn: fullName.trim(),
-        email: cleanEmail,
-        phone: phoneWhatsapp.trim(),
-        clientCode: assignRes.record?.clientCode || generatedCode,
-        accessToken: finalAccessToken,
-        age: Number(age) || undefined,
-        bloodType,
-        visualGoal,
-        inBodyFileName: inBodyFileName || undefined,
-        inBodyFileUrl: inBodyFileUrl || undefined,
-        subscription_plan: resolvedPlanTier,
-        subscriptionStatus: 'active' as const,
-        subscriptionDaysLeft: currentDurationInfo.days,
-      });
-      setCurrentUserSession({
-        id: canonicalId,
-        email: cleanEmail,
-        name: fullName.trim(),
-        plan: resolvedPlanTier,
-        role: 'client',
-        clientCode: assignRes.record?.clientCode || generatedCode,
-        phone: phoneWhatsapp.trim(),
-        accessToken: finalAccessToken,
-      });
-      window.dispatchEvent(new CustomEvent('oao_profile_updated', { detail: updatedProfile }));
-      await syncProfileToSupabase(updatedProfile);
-    } catch (authErr) {
-      console.warn('Auto provision credentials notice:', authErr);
+        const canonicalId = assignRes.record?.id || cleanEmail;
+        const finalAccessToken = assignRes.record?.accessToken || mintedAccessToken;
+        const updatedProfile = createNeutralClientProfile({
+          id: canonicalId,
+          name: fullName.trim(),
+          nameEn: fullName.trim(),
+          email: cleanEmail,
+          phone: phoneWhatsapp.trim(),
+          clientCode: assignRes.record?.clientCode || generatedCode,
+          accessToken: finalAccessToken,
+          age: Number(age) || undefined,
+          bloodType,
+          visualGoal,
+          inBodyFileName: inBodyFileName || undefined,
+          inBodyFileUrl: inBodyFileUrl || undefined,
+          subscription_plan: resolvedPlanTier,
+          subscriptionStatus: 'active' as const,
+          subscriptionDaysLeft: currentDurationInfo.days,
+        });
+        setCurrentUserSession({
+          id: canonicalId,
+          email: cleanEmail,
+          name: fullName.trim(),
+          plan: resolvedPlanTier,
+          role: 'client',
+          clientCode: assignRes.record?.clientCode || generatedCode,
+          phone: phoneWhatsapp.trim(),
+          accessToken: finalAccessToken,
+        });
+        window.dispatchEvent(new CustomEvent('oao_profile_updated', { detail: updatedProfile }));
+        await syncProfileToSupabase(updatedProfile);
+      } catch (authErr) {
+        console.warn('Auto provision credentials notice:', authErr);
+      }
+    } else {
+      // Guest public self-registration: save pending request only (no auto-login, no default plan)
+      try {
+        const generatedCode = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(100 + Math.random() * 900)}`;
+        const generatedPass = `OAO-${resolvedPlanTier === 'VIP' ? 'VIP' : 'STD'}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const mintedAccessToken = generateSecureAccessToken();
+        await assignSubscriberPassword({
+          email: cleanEmail,
+          password: generatedPass,
+          clientName: fullName.trim(),
+          clientCode: generatedCode,
+          accessToken: mintedAccessToken,
+          plan: resolvedPlanTier,
+          phone: phoneWhatsapp.trim(),
+          age: Number(age) || undefined,
+          bloodType,
+          visualGoal,
+          inBodyFileName: inBodyFileName || undefined,
+          inBodyFileUrl: inBodyFileUrl || undefined,
+          status: 'pending',
+          subscriptionDaysLeft: currentDurationInfo.days,
+        });
+      } catch (authErr) {
+        console.warn('Pending subscriber registration notice:', authErr);
+      }
     }
 
     // Trigger automatic PDF generation and download
@@ -1754,17 +1795,41 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
               <CheckCircle2 className="w-10 h-10" />
             </div>
 
-            <div>
-              <span className="text-xs font-black tracking-widest text-[#FF7043] uppercase mb-1 block">
-                تم اعتماد وحفظ الاشتراك في قاعدة البيانات بنجاح ✨
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-[#0B132B] dark:text-white">
-                أهلاً بك يا بطل! {fullName}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-xl mx-auto mt-2 leading-relaxed">
-                تم حفظ بياناتك وعقدك الرقمي في النظام وتوثيق التوقيع الإلكتروني تلقائياً. تم تجهيز ملفك لدى الكوتش ويمكنك الآن الدخول مباشرة إلى بوابتك التدريبية.
-              </p>
-            </div>
+            {isExistingSubscriberFlow ? (
+              <div>
+                <span className="text-xs font-black tracking-widest text-[#FF7043] uppercase mb-1 block">
+                  {language === 'ar'
+                    ? 'تم اعتماد وحفظ الاشتراك في قاعدة البيانات بنجاح ✨'
+                    : 'Subscription Saved & Activated ✨'}
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#0B132B] dark:text-white">
+                  {language === 'ar' ? `أهلاً بك يا بطل! ${fullName}` : `Welcome Champion! ${fullName}`}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-xl mx-auto mt-2 leading-relaxed">
+                  {language === 'ar'
+                    ? 'تم حفظ بياناتك وعقدك الرقمي في النظام وتوثيق التوقيع الإلكتروني تلقائياً. تم تجهيز ملفك لدى الكوتش ويمكنك الآن الدخول مباشرة إلى بوابتك التدريبية.'
+                    : 'Your details and signed agreement have been saved and verified. You can now enter your training portal directly.'}
+                </p>
+              </div>
+            ) : (
+              <div>
+                <span className="text-xs font-black tracking-widest text-emerald-700 dark:text-emerald-400 uppercase mb-1 block">
+                  {language === 'ar'
+                    ? 'تم حفظ الطلب وتوثيق العقد بنجاح'
+                    : 'Request & Agreement Saved Successfully'}
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#0B132B] dark:text-white">
+                  {language === 'ar'
+                    ? 'تم استلام طلب اشتراكك'
+                    : 'Your Subscription Request Has Been Received'}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-xl mx-auto mt-2 leading-relaxed">
+                  {language === 'ar'
+                    ? 'تم حفظ بياناتك وعقدك بنجاح. حمّل نسخة العقد، وسيقوم الكوتش بتجهيز برنامجك الخاص ثم يرسل لك بيانات الدخول.'
+                    : 'Your details and agreement have been saved successfully. Download your contract copy, and the coach will prepare your custom program and send you your login details.'}
+                </p>
+              </div>
+            )}
 
             {/* Official Agreement Snapshot Card */}
             <div className="max-w-2xl mx-auto bg-white dark:bg-gradient-to-b dark:from-[#0B132B] dark:via-[#070E24] dark:to-black border-2 border-emerald-500/40 rounded-3xl p-6 sm:p-7 text-right space-y-5 shadow-2xl relative overflow-hidden">
@@ -1855,41 +1920,71 @@ export const SubscriptionCheckoutModal: React.FC<SubscriptionCheckoutModalProps>
               </div>
             </div>
 
-            {/* Direct Portal Access Action Buttons (No WhatsApp Redirect) */}
-            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  if (onSubscriptionComplete && completedAgreement) {
-                    onSubscriptionComplete(
-                      completedAgreement,
-                      fullName.trim(),
-                      email.trim().toLowerCase()
-                    );
-                  } else {
-                    const event = new CustomEvent('oao-open-login-modal', {
-                      detail: { username: email.trim().toLowerCase() || fullName.trim() }
-                    });
-                    window.dispatchEvent(event);
-                  }
-                }}
-                className="w-full sm:w-auto px-10 py-4 rounded-2xl bg-gradient-to-r from-orange-500 via-[#FF7043] to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm sm:text-base tracking-wide flex items-center justify-center gap-3 shadow-[0_0_35px_rgba(234,88,12,0.5)] border-2 border-orange-300/40 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-              >
-                <LogIn className="w-5 h-5" />
-                <span>الدخول إلى لوحة المشترك الآن</span>
-                <ArrowRight className="w-5 h-5 rtl:rotate-180" />
-              </button>
+            {!isExistingSubscriberFlow && (
+              <div className="max-w-2xl mx-auto px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-bold">
+                {language === 'ar'
+                  ? `احتفظ بنسخة العقد ورقم التوثيق (${completedAgreement.id}) للرجوع إليه.`
+                  : `Keep your contract copy and reference ID (${completedAgreement.id}) for future reference.`}
+              </div>
+            )}
 
-              <button
-                type="button"
-                onClick={generateAndDownloadPDF}
-                className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-[#0B132B] dark:text-slate-200 font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                <span>تحميل نسخة العقد PDF</span>
-              </button>
-            </div>
+            {/* Final Action Buttons */}
+            {isExistingSubscriberFlow ? (
+              <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onSubscriptionComplete && completedAgreement) {
+                      onSubscriptionComplete(
+                        completedAgreement,
+                        fullName.trim(),
+                        email.trim().toLowerCase()
+                      );
+                    } else {
+                      const event = new CustomEvent('oao-open-login-modal', {
+                        detail: { username: email.trim().toLowerCase() || fullName.trim() }
+                      });
+                      window.dispatchEvent(event);
+                    }
+                  }}
+                  className="w-full sm:w-auto px-10 py-4 rounded-2xl bg-gradient-to-r from-orange-500 via-[#FF7043] to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm sm:text-base tracking-wide flex items-center justify-center gap-3 shadow-[0_0_35px_rgba(234,88,12,0.5)] border-2 border-orange-300/40 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <LogIn className="w-5 h-5" />
+                  <span>{language === 'ar' ? 'الدخول إلى لوحة المشترك الآن' : 'Enter Athlete Portal Now'}</span>
+                  <ArrowRight className="w-5 h-5 rtl:rotate-180" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={generateAndDownloadPDF}
+                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-[#0B132B] dark:text-slate-200 font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  <span>{language === 'ar' ? 'تحميل نسخة العقد PDF' : 'Download Contract PDF'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={generateAndDownloadPDF}
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-orange-500 via-[#FF7043] to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-black text-sm sm:text-base tracking-wide flex items-center justify-center gap-2.5 shadow-[0_0_35px_rgba(234,88,12,0.5)] border-2 border-orange-300/40 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <Download className="w-5 h-5" />
+                  <span>{language === 'ar' ? 'تحميل نسخة العقد PDF' : 'Download Contract PDF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => (onReturnHome ? onReturnHome() : onClose())}
+                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-[#0B132B] dark:text-slate-200 font-bold text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Home className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                  <span>{language === 'ar' ? 'العودة للرئيسية' : 'Return to Home'}</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

@@ -130,7 +130,7 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
   const [editAge, setEditAge] = useState<number | undefined>(undefined);
   const [editBloodType, setEditBloodType] = useState<string>('');
   const [editVisualGoal, setEditVisualGoal] = useState<string>('');
-  const [editStatus, setEditStatus] = useState<'active' | 'suspended'>('active');
+  const [editStatus, setEditStatus] = useState<'active' | 'pending' | 'suspended'>('active');
   const [editStartDate, setEditStartDate] = useState<string>(() => getTodayIsoString());
   const [editEndDate, setEditEndDate] = useState<string>(() => addMonthsToDate(getTodayIsoString(), 1));
   const [editMessage, setEditMessage] = useState<string | null>(null);
@@ -441,7 +441,7 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
     try {
       let count = 0;
       for (const user of credentialsList) {
-        if (!user || user.status === 'suspended' || user.status === 'expired') continue;
+        if (!user || user.status === 'suspended' || user.status === 'expired' || user.status === 'pending') continue;
         const rowSub = calculateSubscriptionDetails({
           subscriptionStartDate: user.subscriptionStartDate,
           subscriptionEndDate: user.subscriptionEndDate,
@@ -489,7 +489,13 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
     setEditAge(user.age);
     setEditBloodType(user.bloodType || '');
     setEditVisualGoal(user.visualGoal || 'تضخيم وبناء عضلي (Bulking)');
-    setEditStatus(user.status === 'suspended' ? 'suspended' : 'active');
+    setEditStatus(
+      user.status === 'suspended'
+        ? 'suspended'
+        : user.status === 'pending'
+        ? 'pending'
+        : 'active'
+    );
     setEditStartDate(defaultStart);
     setEditEndDate(defaultEnd);
     setEditMessage(null);
@@ -518,6 +524,8 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
     const nextStatus: UserCredentialRecord['status'] =
       editStatus === 'suspended'
         ? 'suspended'
+        : editStatus === 'pending'
+        ? 'pending'
         : computedSub.isExpired
         ? 'expired'
         : 'active';
@@ -1009,9 +1017,11 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
                             Number.isFinite(user.subscriptionDaysLeft));
                         const isExpiredDisplay =
                           user.status !== 'suspended' &&
+                          user.status !== 'pending' &&
                           (rowSub.isExpired || user.status === 'expired');
                         const isExpiringWithin14 =
                           user.status !== 'suspended' &&
+                          user.status !== 'pending' &&
                           !isExpiredDisplay &&
                           hasReliableEnd &&
                           Number.isFinite(rowSub.daysRemaining) &&
@@ -1023,6 +1033,11 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-400/50 dark:border-rose-500/40 font-bold text-[11px]">
                                 <UserX className="w-3 h-3 text-rose-600 dark:text-rose-400" />
                                 <span>موقوف / معلق</span>
+                              </span>
+                            ) : user.status === 'pending' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/50 dark:border-amber-500/40 font-bold text-[11px]">
+                                <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                                <span>بانتظار التفعيل</span>
                               </span>
                             ) : isExpiredDisplay ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-400/50 dark:border-rose-500/40 font-bold text-[11px]">
@@ -1041,7 +1056,7 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
                               </span>
                             )}
 
-                            {user.subscriptionEndDate && Number.isFinite(rowSub.daysRemaining) && (
+                            {user.status !== 'pending' && user.subscriptionEndDate && Number.isFinite(rowSub.daysRemaining) && (
                               <span
                                 className={`text-[10px] font-mono ${
                                   isExpiredDisplay
@@ -1160,13 +1175,19 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
                       <button
                         onClick={() => handleToggleStatus(user.email, user.clientName)}
                         className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
-                          user.status === 'suspended'
+                          user.status === 'suspended' || user.status === 'pending'
                             ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
                         }`}
-                        title={user.status === 'suspended' ? 'إلغاء التعليق وتفعيل الحساب' : 'تعليق/إيقاف حساب المشترك'}
+                        title={
+                          user.status === 'pending'
+                            ? 'تفعيل حساب المشترك'
+                            : user.status === 'suspended'
+                            ? 'إلغاء التعليق وتفعيل الحساب'
+                            : 'تعليق/إيقاف حساب المشترك'
+                        }
                       >
-                        {user.status === 'suspended' ? (
+                        {user.status === 'suspended' || user.status === 'pending' ? (
                           <UserCheck className="w-3.5 h-3.5" />
                         ) : (
                           <UserX className="w-3.5 h-3.5" />
@@ -1553,10 +1574,11 @@ export const AdminSubscribersManager: React.FC<AdminSubscribersManagerProps> = (
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">حالة الحساب:</label>
                   <select
                     value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as 'active' | 'suspended')}
+                    onChange={(e) => setEditStatus(e.target.value as 'active' | 'pending' | 'suspended')}
                     className="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-black/50 border border-slate-300 dark:border-white/15 focus:border-orange-500 text-[#0B132B] dark:text-white outline-none font-bold"
                   >
                     <option value="active">نشط (Active)</option>
+                    <option value="pending">بانتظار التفعيل (Pending)</option>
                     <option value="suspended">معلق / موقوف (Suspended)</option>
                   </select>
                 </div>

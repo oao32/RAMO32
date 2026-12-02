@@ -23,7 +23,7 @@ interface AuthenticatedTokenSubscriber {
   accessToken: string;
   subscriptionStartDate?: string;
   subscriptionEndDate?: string;
-  status?: 'active' | 'suspended' | 'expiring' | 'expired';
+  status?: 'active' | 'pending' | 'suspended' | 'expiring' | 'expired';
 }
 
 export const SubscriberTokenPortal: React.FC = () => {
@@ -32,7 +32,7 @@ export const SubscriberTokenPortal: React.FC = () => {
   const { theme } = useOaoTheme();
   const isLight = theme === 'light';
 
-  const [status, setStatus] = useState<'loading' | 'authorized' | 'invalid' | 'suspended'>('loading');
+  const [status, setStatus] = useState<'loading' | 'authorized' | 'invalid' | 'suspended' | 'pending'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [subscriber, setSubscriber] = useState<AuthenticatedTokenSubscriber | null>(null);
 
@@ -64,7 +64,13 @@ export const SubscriberTokenPortal: React.FC = () => {
 
       if (!authRes.success || !authRes.email) {
         clearCurrentUserSession();
-        setStatus(authRes.status === 'suspended' ? 'suspended' : 'invalid');
+        setStatus(
+          authRes.status === 'pending'
+            ? 'pending'
+            : authRes.status === 'suspended'
+            ? 'suspended'
+            : 'invalid'
+        );
         setErrorMessage(
           authRes.error || 'عذراً، هذا الرابط الخاص غير صالح أو لم يعد نشطاً.'
         );
@@ -134,6 +140,7 @@ export const SubscriberTokenPortal: React.FC = () => {
 
   if (status !== 'authorized' || !subscriber) {
     const isSuspended = status === 'suspended';
+    const isPending = status === 'pending';
     return (
       <div
         className={`min-h-screen flex items-center justify-center p-6 font-['Alexandria',sans-serif] transition-colors ${
@@ -151,7 +158,7 @@ export const SubscriberTokenPortal: React.FC = () => {
         >
           <div
             className={`w-16 h-16 mx-auto rounded-2xl flex items-center justify-center border ${
-              isSuspended
+              isSuspended || isPending
                 ? isLight
                   ? 'bg-amber-100 border-amber-400 text-amber-700'
                   : 'bg-amber-500/15 border-amber-500/40 text-amber-400'
@@ -160,10 +167,18 @@ export const SubscriberTokenPortal: React.FC = () => {
                 : 'bg-rose-500/15 border-rose-500/40 text-rose-400'
             }`}
           >
-            {isSuspended ? <AlertTriangle className="w-8 h-8" /> : <ShieldAlert className="w-8 h-8" />}
+            {isSuspended || isPending ? (
+              <AlertTriangle className="w-8 h-8" />
+            ) : (
+              <ShieldAlert className="w-8 h-8" />
+            )}
           </div>
           <h1 className={`text-xl font-black ${isLight ? 'text-[#0B132B]' : 'text-white'}`}>
-            {isSuspended ? 'تم تعليق الاشتراك مؤقتاً' : 'رابط الدخول الخاص غير صالح'}
+            {isPending
+              ? 'الحساب بانتظار التجهيز والتفعيل'
+              : isSuspended
+              ? 'تم تعليق الاشتراك مؤقتاً'
+              : 'رابط الدخول الخاص غير صالح'}
           </h1>
           <p className={`text-xs sm:text-sm leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
             {errorMessage ||
@@ -173,7 +188,7 @@ export const SubscriberTokenPortal: React.FC = () => {
             onClick={() => navigate('/')}
             className="w-full py-3.5 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer transition-all"
           >
-            <span>الانتقال لصفحة تسجيل الدخول</span>
+            <span>العودة للرئيسية</span>
             <ArrowRight className="w-4 h-4 rtl:rotate-180" />
           </button>
         </div>

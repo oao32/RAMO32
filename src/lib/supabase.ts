@@ -1802,7 +1802,10 @@ export async function fetchDeclarationsFromSupabase(): Promise<SubscriptionAgree
       agreedPaymentAndRefundPolicy: Boolean(row.agreed_payment_and_refund_policy),
       digitalSignature: String(row.digital_signature || ''),
       signedTimestamp: String(row.signed_timestamp || ''),
-      status: 'completed_and_active',
+      status:
+        row.status === 'signed_pending_payment'
+          ? 'signed_pending_payment'
+          : 'completed_and_active',
       completedTimestamp: row.completed_timestamp ? String(row.completed_timestamp) : undefined,
     }));
   } catch {
