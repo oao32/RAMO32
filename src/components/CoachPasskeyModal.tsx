@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Language, Theme } from '../types';
 import { ShieldCheck, KeyRound, AlertCircle, X, ArrowRight } from 'lucide-react';
-import { loginCoachOnServer } from '../lib/authStore';
+import { authenticateUser, setCoachAuthenticated } from '../lib/authStore';
 
 interface CoachPasskeyModalProps {
   isOpen: boolean;
@@ -40,19 +40,19 @@ export const CoachPasskeyModal: React.FC<CoachPasskeyModalProps> = ({
     setIsLoading(true);
     setErrorMsg('');
 
-    const result = await loginCoachOnServer(passkey.trim());
+    const result = await authenticateUser(passkey.trim());
     setIsLoading(false);
 
-    if (result.success) {
+    if (result.success && result.role === 'admin') {
+      setCoachAuthenticated(true);
       onSuccess();
       navigate('/admin');
       onClose();
     } else {
       setErrorMsg(
-        result.error ||
-          (language === 'ar'
-            ? 'رمز المرور غير صحيح، يرجى التأكد من الرمز والمحاولة مرة أخرى.'
-            : 'Incorrect passkey. Please check and try again.')
+        language === 'ar'
+          ? 'رمز المرور غير صحيح، يرجى التأكد من الرمز والمحاولة مرة أخرى.'
+          : 'Incorrect passkey. Please check and try again.'
       );
     }
   };
